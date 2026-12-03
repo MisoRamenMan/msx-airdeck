@@ -1,0 +1,14 @@
+# ビルド結果 (.\build.ps1 で作り直せる)
+build/
+dist/
+
+# テストで作られるファイル
+tests/test.vgm
+demo/*.scm
+
+# 曲データは入れない (著作権のある VGM を誤って記録しないため)
+*.vgz
+!demo/*.vgz
+
+# sjasmplus に付属のサンプル (使わない)
+tools/sjasmplus/examples/
