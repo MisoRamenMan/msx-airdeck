@@ -58,6 +58,25 @@ try {
     Check (-not ($dump.log | Where-Object { $_ -match 'expect=100' })) 'no Expect: 100-continue'
     Check ($c.Status() -match 'FAT12') 'status'
 
+    # アプリ棚 (AirDesk) があれば AUTOEXEC.BAS に触らず棚に登録する
+    $sj = [Text.Encoding]::GetEncoding(932)
+    $deskAuto = [Text.Encoding]::ASCII.GetBytes("10 RUN `"AIRDESK.BAS`"`r`n")
+    $c.PutFile('AUTOEXEC.BAS', $deskAuto)
+    $c.PutFile('AIRDESK.CAT', $sj.GetBytes("AIRDESK1`r`nKEYCHK`r`n3`r`nKEYCHK,KEY`r`n"))
+    Check ($c.AutoexecState() -eq 'shelf') 'AutoexecState shelf'
+    Check ($c.Setup($bin, 0x82) -eq 'SHELF') 'setup registers to the shelf'
+    $dump = (Invoke-WebRequest "http://localhost:$port/__dump" -UseBasicParsing).Content | ConvertFrom-Json
+    Check ([Text.Encoding]::ASCII.GetString([Convert]::FromBase64String($dump.files.'AUTOEXEC.BAS')) -eq "10 RUN `"AIRDESK.BAS`"`r`n") 'shelf: AUTOEXEC.BAS untouched'
+    $app = [Text.Encoding]::ASCII.GetString([Convert]::FromBase64String($dump.files.'AIRDECK.APP'))
+    Check ($app -eq "10 CLEAR 200,&HA000:BLOAD`"AIRDECK.BIN`":POKE &HC003,&H82:DEFUSR=&HC000:A=USR(0)`r`n20 RUN `"AIRDESK.BAS`"`r`n" + [char]0x1A) 'shelf: AIRDECK.APP (slot 2-0, back to shelf)'
+    $cat = $sj.GetString([Convert]::FromBase64String($dump.files.'AIRDESK.CAT'))
+    Check ($cat -eq "AIRDESK1`r`nKEYCHK`r`n3`r`nKEYCHK,KEY`r`nAIRDECK,AirDeck  SCC ﾌﾟﾚｲﾔｰ`r`n") "shelf: catalog entry added ($cat)"
+    $c.PutFile('AIRDESK.CAT', $sj.GetBytes("AIRDESK1`r`nAIRDECK`r`n5`r`nAIRDECK,My Deck`r`n"))
+    [void]$c.Setup($bin, 2)
+    $dump = (Invoke-WebRequest "http://localhost:$port/__dump" -UseBasicParsing).Content | ConvertFrom-Json
+    Check ($sj.GetString([Convert]::FromBase64String($dump.files.'AIRDESK.CAT')) -eq "AIRDESK1`r`nAIRDECK`r`n5`r`nAIRDECK,My Deck`r`n") 'shelf: existing entry and auto start kept'
+    [void]$c.Request('DELETE', '/fat/files/AIRDESK.CAT', $null)
+
     # 64KB 超の曲の後に次の曲を送ると: 停止依頼 -> 待つ -> 古い曲を削除 -> 新しい曲 -> AIRDECK.REQ の順
     $c.StopWaitMs = 200
     $bigData = New-Object byte[] 70000

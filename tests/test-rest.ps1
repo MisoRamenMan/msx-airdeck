@@ -57,6 +57,18 @@ try {
     Check ((FileText $d 'AUTOEXEC.BAK') -match 'MINE') 'user AUTOEXEC.BAS kept as AUTOEXEC.BAK'
     Check ((FileText $d 'AUTOEXEC.BAS') -match 'AIRDECK') 'AUTOEXEC.BAS replaced'
 
+    Write-Host '--- shelf (AirDesk): register without touching AUTOEXEC.BAS'
+    $sj = [Text.Encoding]::GetEncoding(932)
+    Invoke-WebRequest -Method Post -Uri "http://localhost:$port/fat/files/AUTOEXEC.BAS" -Body ([Text.Encoding]::ASCII.GetBytes("10 RUN `"AIRDESK.BAS`"`r`n")) -ContentType 'application/octet-stream' -UseBasicParsing | Out-Null
+    Invoke-WebRequest -Method Post -Uri "http://localhost:$port/fat/files/AIRDESK.CAT" -Body ($sj.GetBytes("AIRDESK1`r`n`r`n3`r`n")) -ContentType 'application/octet-stream' -UseBasicParsing | Out-Null
+    Check ((Run 'setup') -eq 0) 'setup with shelf succeeded'
+    Check ((Run 'setup') -eq 0) 'setup with shelf again succeeded'
+    $d = Dump
+    Check ((FileText $d 'AUTOEXEC.BAS') -eq "10 RUN `"AIRDESK.BAS`"`r`n") 'shelf: AUTOEXEC.BAS untouched'
+    Check ((FileText $d 'AIRDECK.APP') -match 'POKE &HC003,&H02:DEFUSR=&HC000:A=USR\(0\)\r\n20 RUN "AIRDESK.BAS"') 'shelf: AIRDECK.APP'
+    $cat = $sj.GetString([Convert]::FromBase64String($d.files.'AIRDESK.CAT'))
+    Check ($cat -eq "AIRDESK1`r`n`r`n3`r`nAIRDECK,AirDeck  SCC ﾌﾟﾚｲﾔｰ`r`n") "shelf: one catalog entry ($cat)"
+
     Write-Host '--- status'
     Run 'status' | Out-Host
 }

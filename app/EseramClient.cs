@@ -230,9 +230,11 @@ public class EseramClient
             || s.IndexOf("SCCPLAY.BIN", StringComparison.OrdinalIgnoreCase) >= 0;
     }
 
-    // ESERAMair の AUTOEXEC.BAS: "none" = なし / "ours" = このアプリが書いたもの / "other" = 利用者のもの
+    // ESERAMair の AUTOEXEC.BAS: "shelf" = アプリ棚 (AirDesk) がある / "none" = なし
+    //  / "ours" = このアプリが書いたもの / "other" = 利用者のもの
     public string AutoexecState()
     {
+        if (FileExists(ShelfCatalog)) return "shelf";
         var r = Request("GET", "/fat/files/AUTOEXEC.BAS", null);
         if (r.Status != 200) return "none";
         return IsOurAutoexec(r.Bytes) ? "ours" : "other";
@@ -240,9 +242,16 @@ public class EseramClient
 
     // MSX 側プレイヤーと自動起動の AUTOEXEC.BAS を書き込む。slot: 2, 0x82 (=2-0), 0xFF (=自動)
     // 利用者が作った AUTOEXEC.BAS があれば AUTOEXEC.BAK として残す (BAK が既にあれば上書きしない)。
-    // 戻り値: 残したら "AUTOEXEC.BAK"、それ以外は null
+    // アプリ棚 (AirDesk) があるときは AUTOEXEC.BAS に触らず、棚に登録する。
+    // 戻り値: 棚に登録したら "SHELF"、AUTOEXEC.BAS を残したら "AUTOEXEC.BAK"、それ以外は null
     public string Setup(byte[] playerBin, int slot)
     {
+        if (FileExists(ShelfCatalog))
+        {
+            SetupShelf(playerBin, slot);
+            DeleteLegacyFiles();
+            return "SHELF";
+        }
         string backup = null;
         var cur = Request("GET", "/fat/files/AUTOEXEC.BAS", null);
         if (cur.Status == 200 && !IsOurAutoexec(cur.Bytes)
@@ -256,10 +265,42 @@ public class EseramClient
         return backup;
     }
 
+    static string SlotText(int slot) { return slot == 0xFF ? "&HFF" : string.Format("&H{0:X2}", slot); }
+
+    // ---- アプリ棚 (AirDesk) ----
+    //  AIRDESK.CAT: 1 行目 AIRDESK1 / 2 行目 自動起動する ID / 3 行目 待ち秒数 / 4 行目から "ID,タイトル"
+    //  (MSX の文字コード = 半角カナは Shift_JIS の 1 バイト文字と同じ)
+    public const string ShelfCatalog = "AIRDESK.CAT";
+    const string ShelfId = "AIRDECK";
+    const string ShelfTitle = "AirDeck  SCC ﾌﾟﾚｲﾔｰ";
+
+    void SetupShelf(byte[] playerBin, int slot)
+    {
+        var sjis = Encoding.GetEncoding(932);
+        var cat = Request("GET", "/fat/files/" + ShelfCatalog, null);
+        Check(cat, ShelfCatalog + " の読み込み");
+        var lines = new List<string>(sjis.GetString(cat.Bytes).TrimEnd('\x1A').Replace("\r\n", "\n").Split('\n'));
+        while (lines.Count > 0 && lines[lines.Count - 1].Length == 0) lines.RemoveAt(lines.Count - 1);
+        if (lines.Count < 3 || lines[0] != "AIRDESK1") throw new Exception(ShelfCatalog + " の形式が違います");
+        // すでに棚にあればタイトルは利用者のものを残す
+        bool found = false;
+        for (int i = 3; i < lines.Count; i++)
+            if (lines[i].StartsWith(ShelfId + ",", StringComparison.Ordinal)) found = true;
+        if (!found) lines.Add(ShelfId + "," + ShelfTitle);
+
+        // 起動用の BASIC: プレイヤーを起動し、ESC で BASIC に戻ったら棚に戻る
+        string app = "10 CLEAR 200,&HA000:BLOAD\"AIRDECK.BIN\":POKE &HC003," + SlotText(slot)
+                   + ":DEFUSR=&HC000:A=USR(0)\r\n20 RUN \"AIRDESK.BAS\"\r\n";
+        var b = new List<byte>(Encoding.ASCII.GetBytes(app));
+        b.Add(0x1A);
+        PutFile("AIRDECK.BIN", playerBin);
+        PutFile(ShelfId + ".APP", b.ToArray());
+        if (!found) PutFile(ShelfCatalog, sjis.GetBytes(string.Join("\r\n", lines) + "\r\n"));
+    }
+
     void SetupFiles(byte[] playerBin, int slot)
     {
-        string slotText = slot == 0xFF ? "&HFF" : string.Format("&H{0:X2}", slot);
-        string bas = "10 CLEAR 200,&HA000\r\n20 BLOAD \"AIRDECK.BIN\"\r\n30 POKE &HC003," + slotText
+        string bas = "10 CLEAR 200,&HA000\r\n20 BLOAD \"AIRDECK.BIN\"\r\n30 POKE &HC003," + SlotText(slot)
                    + "\r\n40 DEFUSR=&HC000:A=USR(0)\r\n";
         var b = new List<byte>(Encoding.ASCII.GetBytes(bas));
         b.Add(0x1A);

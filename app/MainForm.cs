@@ -932,8 +932,13 @@ public class MainForm : Form
                 return;
             RunNet("MSX側の準備", c => c.Setup(bin, slot) ?? "", r2 =>
             {
-                if (r2.Length > 0) Log("元の AUTOEXEC.BAS を " + r2 + " として残しました。");
-                Log("AIRDECK.BIN と AUTOEXEC.BAS を書き込みました。MSX を再起動してください。");
+                if (r2 == "SHELF")
+                    Log("AIRDECK.BIN を書き込み、アプリ棚 (AirDesk) に AirDeck を登録しました。MSX のアプリ棚から起動してください。");
+                else
+                {
+                    if (r2.Length > 0) Log("元の AUTOEXEC.BAS を " + r2 + " として残しました。");
+                    Log("AIRDECK.BIN と AUTOEXEC.BAS を書き込みました。MSX を再起動してください。");
+                }
                 connLabel.Text = "● 接続OK";
                 connLabel.ForeColor = Color.SeaGreen;
             });
@@ -948,22 +953,23 @@ public class MainForm : Form
         using (var f = new Form
         {
             Text = "MSX側を準備", FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
-            StartPosition = FormStartPosition.CenterParent, ClientSize = new Size(380, 150), Font = Font
+            StartPosition = FormStartPosition.CenterParent, ClientSize = new Size(400, 170), Font = Font
         })
         {
             f.Controls.Add(new Label
             {
-                Text = "MSX側プレイヤー (AIRDECK.BIN) と、起動時に自動実行する\nAUTOEXEC.BAS を ESERAMair に書き込みます。",
+                Text = "MSX側プレイヤー (AIRDECK.BIN) を ESERAMair に書き込みます。\n"
+                     + "アプリ棚 (AirDesk) があれば棚に登録し、なければ\n起動時に自動実行する AUTOEXEC.BAS を書き込みます。",
                 Location = new Point(12, 12), AutoSize = true
             });
-            f.Controls.Add(new Label { Text = "SCC カートのスロット:", Location = new Point(12, 62), AutoSize = true });
-            var cb = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(150, 58), Width = 120 };
+            f.Controls.Add(new Label { Text = "SCC カートのスロット:", Location = new Point(12, 82), AutoSize = true });
+            var cb = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(150, 78), Width = 120 };
             cb.Items.AddRange(names);
             int cur = Array.IndexOf(values, setupSlot);
             cb.SelectedIndex = cur >= 0 ? cur : 1;
             f.Controls.Add(cb);
-            var ok = new Button { Text = "書き込む", DialogResult = DialogResult.OK, Location = new Point(196, 108), Width = 80 };
-            var cancel = new Button { Text = "キャンセル", DialogResult = DialogResult.Cancel, Location = new Point(284, 108), Width = 80 };
+            var ok = new Button { Text = "書き込む", DialogResult = DialogResult.OK, Location = new Point(216, 128), Width = 80 };
+            var cancel = new Button { Text = "キャンセル", DialogResult = DialogResult.Cancel, Location = new Point(304, 128), Width = 80 };
             f.Controls.Add(ok); f.Controls.Add(cancel);
             f.AcceptButton = ok; f.CancelButton = cancel;
             slot = 2;

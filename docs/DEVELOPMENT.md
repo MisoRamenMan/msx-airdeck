@@ -54,7 +54,7 @@ MSX: AIRDECK.BIN ── 2秒ごとに AIRDECK.REQ を確認 ──▶ 曲をカ�
 - **再生:** 曲をダブルクリック（または Enter）で MSX に送ります。その曲を含むアルバム／プレイリストの中を「|◀ 前」「次 ▶|」と連続再生で進みます。
 - **再生中の表示:** 上部にゲーム名、曲名、進行バー、経過時間、次に流れる曲を表示します。
 - **連続再生:** チェックを入れると、ループ曲は指定した回数ループしたところで次の曲へ進みます（PC 側の時計で計るので、多少前後します）。
-- **MSX側を準備…:** AIRDECK.BIN（exe に同梱）と AUTOEXEC.BAS を書き込みます。SCC カートのスロットも選べます。
+- **MSX側を準備…:** AIRDECK.BIN（exe に同梱）と AUTOEXEC.BAS を書き込みます。SCC カートのスロットも選べます。ESERAMair にアプリ棚（AirDesk の `AIRDESK.CAT`）があるときは、AUTOEXEC.BAS には触らず、棚に AirDeck を登録します（`AIRDECK.APP` を書き込み、棚の一覧に追加）。
 - 設定・ライブラリ・プレイリストは `%APPDATA%\AirDeck`（settings.txt / library.txt / playlists\*.m3u）に保存されます。前の版の playlist.m3u は、ライブラリとプレイリスト「メイン」に引き継がれます。起動時に `--data <フォルダ>` を付けると保存場所を変えられます（動作確認用）。
 
 コマンドで操作したい場合は、下の `airdeck.ps1` も使えます（AIRDECK.REQ の形式が同じなので混ぜて使えます）。
@@ -73,7 +73,7 @@ MSX: AIRDECK.BIN ── 2秒ごとに AIRDECK.REQ を確認 ──▶ 曲をカ�
 .\airdeck.ps1 setup
 ```
 
-`AIRDECK.BIN` と、それを自動起動する `AUTOEXEC.BAS`（SCC カートはスロット 2）が ESERAMair に書き込まれます。すでに `AUTOEXEC.BAS` がある場合は止まるので、上書きしてよければ `-Force` を付けます。
+`AIRDECK.BIN` と、それを自動起動する `AUTOEXEC.BAS`（SCC カートはスロット 2）が ESERAMair に書き込まれます。すでに `AUTOEXEC.BAS` がある場合は止まるので、上書きしてよければ `-Force` を付けます。アプリ棚（AirDesk）があるときは、`AUTOEXEC.BAS` には触らず棚に登録します。
 
 4. MSX を再起動すると `Waiting for PC...` と表示されて待機します。
 
