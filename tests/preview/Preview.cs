@@ -6,6 +6,7 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.Drawing.Text;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -85,6 +86,7 @@ public static class Preview
         Console.WriteLine("vreg1=" + vreg[1].ToString("X2") + " cycles=" + cpu.Cycles + " console=" + console.ToString().Replace("\r\n", "|"));
         int rc = args.Length > 3 ? PlayTest(args[3]) : 0;
         if (rc == 0 && args.Length > 4) rc = StreamTest(args[4], args[3]);
+        if (rc == 0 && DeskTest() != 0) rc = 1;
         return rc;
     }
 
@@ -172,7 +174,41 @@ public static class Preview
         int afterNew = cpu.Mem[S("playing")];
         Console.WriteLine(string.Format("BootTest: playing after boot poll={0} (expect 0), after new request={1} (expect 1)", afterBoot, afterNew));
         if (afterBoot != 0 || afterNew != 1) bad++;
+
         return bad == 0 ? 0 : 1;
+    }
+
+    // ランチャー (AirDesk) の AIRDESK.REQ: QUIT で終わる、HOLD の間は読まない、ほかは BUSY、起動時に残っていた依頼は無視
+    static int DeskTest()
+    {
+        int bad = 0;
+        Func<string> sts = () => { byte[] b; return files.TryGetValue("AIRDESK.STS", out b) ? Encoding.ASCII.GetString(b) : null; };
+        Action<string, bool, string, string> step = (req, quit, want, what) =>
+        {
+            if (req != null) files["AIRDESK.REQ"] = Encoding.ASCII.GetBytes(req + "\r\n");
+            files.Remove("AIRDESK.STS");
+            Call("desk_poll");
+            bool q = cpu.Mem[S("desk_quit")] != 0;
+            string s = sts();
+            bool ok = q == quit && s == want;
+            Console.WriteLine(string.Format("DeskTest: {0}: quit={1} sts={2} {3}", what, q, s == null ? "-" : s.Trim(), ok ? "ok" : "FAIL"));
+            if (!ok) bad++;
+        };
+        Set("desk_boot", 1); Set("desk_hold", 0); Set("desk_quit", 0); Set("desk_last", 0);
+        files.Remove("AIRDESK.REQ");
+        step(null, false, null, "ファイルがなくても止まらない");
+        step("AIRDESK 3 QUIT", true, "AIRDESK 3 OK\r\n", "起動時にファイルがなければ、次の QUIT は実行する");
+        Set("desk_boot", 1); Set("desk_quit", 0);
+        step("AIRDESK 5 QUIT", false, null, "起動時に残っていた QUIT は無視");
+        step(null, false, null, "同じ番号は無視");
+        step("AIRDESK 6 RUN AIRFRAME", false, "AIRDESK 6 BUSY\r\n", "RUN には BUSY");
+        step("AIRDESK 7 HOLD 4", false, "AIRDESK 7 HOLD\r\n", "HOLD");
+        files["AIRDESK.REQ"] = Encoding.ASCII.GetBytes("AIRDESK 8 QUIT\r\n");
+        for (int i = 0; i < 3; i++) step(null, false, null, "HOLD の間は読まない " + (i + 1));
+        step(null, true, "AIRDESK 8 OK\r\n", "HOLD のあとの QUIT で終わる");
+        Set("desk_quit", 0);
+        step("AIRDESK 12345678901 QUIT", false, "AIRDESK 12345678 BUSY\r\n", "長すぎる番号は BUSY");
+        return bad;
     }
 
     static bool Request(string line)
@@ -224,6 +260,16 @@ public static class Preview
                     cpu.HL = (ushort)n;
                     cpu.A = (byte)(n < want ? 1 : 0);
                     break;
+                }
+            case 0x16: files[FcbName(fcb)] = new byte[0]; cpu.A = 0; break;
+            case 0x26:
+                {
+                    int rs = cpu.Mem[fcb + 0x0E] | cpu.Mem[fcb + 0x0F] << 8;
+                    var w = new byte[cpu.HL * rs];
+                    for (int i = 0; i < w.Length; i++) w[i] = cpu.Mem[(dta + i) & 0xFFFF];
+                    var old = files[FcbName(fcb)];
+                    files[FcbName(fcb)] = old.Concat(w).ToArray();
+                    cpu.A = 0; break;
                 }
             default: throw new Exception("unexpected BDOS function " + cpu.C.ToString("X2"));
         }

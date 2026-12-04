@@ -37,6 +37,8 @@ F_OPEN      equ 0Fh
 F_CLOSE     equ 10h
 F_SETDTA    equ 1Ah
 F_RDBLK     equ 27h
+F_CREATE    equ 16h
+F_WRBLK     equ 26h
 H_TIMI      equ 0FD9Fh
 
 CGTABL      equ 0004h       ; BIOS フォントへのポインタ
@@ -195,6 +197,12 @@ start:
         inc     a
         ld      (poll_cnt),a    ; 起動直後にすぐ AIRDECK.REQ を見る
         ld      (boot_poll),a   ; ただし最初に読んだ依頼は実行しない (前回の依頼なので)
+        ld      (desk_boot),a   ; AIRDESK.REQ (ランチャーの依頼) も同じ
+        xor     a
+        ld      (desk_hold),a
+        ld      (desk_quit),a
+        ld      (desk_last),a
+        inc     a
         ld      hl,meter_st + 3 ; 「前回の点灯数」を FFh にして、最初に消灯状態のバーを描かせる
         ld      de,5
         ld      b,8
@@ -265,7 +273,10 @@ main_loop:
 .poll:  ld      a,POLL_FRAMES
         ld      (poll_cnt),a
         call    poll
-        jr      main_loop
+        ld      a,(desk_quit)   ; PC (AirDesk) から終わらせる依頼があった
+        or      a
+        jp      nz,quit
+        jp      main_loop
 
 quit:
         call    halt_song
@@ -332,6 +343,10 @@ check_esc:
 ; AIRDECK.REQ の確認
 ; ---------------------------------------------------------------------------
 poll:
+        call    poll_deck
+        jp      desk_poll
+
+poll_deck:
         ld      a,T_LEDG1
         call    led_disk
         call    read_req
@@ -392,6 +407,178 @@ read_req:
         ld      e,a
         ld      d,0
         ld      hl,reqbuf
+        add     hl,de
+        ld      (hl),0
+        or      a
+        ret
+
+; ---------------------------------------------------------------------------
+; AIRDESK.REQ (ランチャー AirDesk の依頼) の確認
+;   "AIRDESK <番号> QUIT"     -> AIRDESK.STS に "AIRDESK <番号> OK" と書いて終わる (desk_quit)
+;   "AIRDESK <番号> HOLD <秒>" -> "HOLD" と答え、その間 AIRDESK.REQ を読まない
+;   ほか (RUN など)           -> "BUSY" (アプリが動いていると PC に伝える)
+;   起動したときに残っていた依頼と、同じ番号の依頼は無視する
+; ---------------------------------------------------------------------------
+desk_poll:
+        ld      a,(desk_hold)
+        or      a
+        jr      z,.rd
+        dec     a
+        ld      (desk_hold),a
+        ret
+.rd:    call    read_dreq
+        ld      hl,desk_boot
+        ld      a,(hl)
+        ld      (desk_first),a
+        ld      (hl),0
+        ret     c               ; ファイルがない・読めない
+        ld      hl,dreqbuf
+        ld      de,str_dmagic
+        call    match
+        ret     nz
+        ld      de,desk_seq     ; 番号を desk_seq へ (8 文字まで)
+        ld      b,8
+.s:     ld      a,(hl)
+        cp      '!'
+        jr      c,.se
+        ld      (de),a
+        inc     hl
+        inc     de
+        djnz    .s
+.se:    xor     a
+        ld      (de),a
+        push    hl
+        ld      hl,desk_seq     ; 前回と同じ番号なら処理済み
+        ld      de,desk_last
+.c:     ld      a,(de)
+        cp      (hl)
+        jr      nz,.new
+        inc     hl
+        inc     de
+        or      a
+        jr      nz,.c
+        pop     hl
+        ret
+.new:   ld      hl,desk_seq
+        ld      de,desk_last
+        ld      bc,9
+        ldir
+        pop     hl
+        ld      a,(desk_first)  ; 起動したときに残っていた依頼
+        or      a
+        ret     nz
+        call    skip_sp
+        ld      de,str_quit
+        call    match
+        jr      z,.quit
+        ld      de,str_hold
+        call    match
+        jr      z,.hold
+        ld      hl,str_busy
+        jr      desk_answer
+.quit:  ld      a,1
+        ld      (desk_quit),a
+        ld      hl,str_ok
+        jr      desk_answer
+.hold:  call    skip_sp
+        ld      de,0            ; 秒数 (10 進)
+.d:     ld      a,(hl)
+        sub     '0'
+        jr      c,.de
+        cp      10
+        jr      nc,.de
+        push    hl
+        ld      h,d
+        ld      l,e
+        add     hl,hl
+        add     hl,hl
+        add     hl,de
+        add     hl,hl           ; x10
+        ld      e,a
+        ld      d,0
+        add     hl,de
+        ex      de,hl
+        pop     hl
+        inc     hl
+        jr      .d
+.de:    srl     d               ; 2 秒ごとに見るので、回数 = 秒 / 2 + 1 (255 まで)
+        rr      e
+        inc     de
+        ld      a,d
+        or      a
+        ld      a,e
+        jr      z,.h
+        ld      a,255
+.h:     ld      (desk_hold),a
+        ld      hl,str_hold
+
+; HL = 返事 -> AIRDESK.STS に "AIRDESK <番号> <返事>" CR LF
+desk_answer:
+        push    hl
+        ld      hl,str_dmagic
+        ld      de,dstsbuf
+        call    strcpy
+        ld      hl,desk_seq
+        call    strcpy
+        ld      a,' '
+        ld      (de),a
+        inc     de
+        pop     hl
+        call    strcpy
+        ex      de,hl
+        ld      (hl),13
+        inc     hl
+        ld      (hl),10
+        inc     hl
+        ld      de,dstsbuf
+        or      a
+        sbc     hl,de
+        ld      (rd_n),hl       ; 長さ
+        ld      hl,fn_dsts
+        call    make_fcb
+        ld      de,fcb
+        ld      c,F_CREATE
+        call    BDOS
+        or      a
+        ret     nz
+        call    fcb_setup
+        ld      de,dstsbuf
+        ld      c,F_SETDTA
+        call    BDOS
+        ld      de,fcb
+        ld      hl,(rd_n)
+        ld      c,F_WRBLK
+        call    BDOS
+        jp      fcb_close
+
+; AIRDESK.REQ を dreqbuf へ -> CY=読めない
+read_dreq:
+        ld      hl,fn_dreq
+        call    make_fcb
+        ld      de,fcb
+        ld      c,F_OPEN
+        call    BDOS
+        or      a
+        scf
+        ret     nz
+        call    fcb_setup
+        ld      de,dreqbuf
+        ld      c,F_SETDTA
+        call    BDOS
+        ld      de,fcb
+        ld      hl,REQMAX
+        ld      c,F_RDBLK
+        call    BDOS
+        ld      (rd_n),hl
+        call    fcb_close
+        ld      hl,(rd_n)
+        ld      a,l
+        or      a
+        scf
+        ret     z
+        ld      e,a
+        ld      d,0
+        ld      hl,dreqbuf
         add     hl,de
         ld      (hl),0
         or      a
@@ -2541,6 +2728,13 @@ decor_data:
         db 80h, 80h, 80h, 80h, 80h, 80h, 80h, 80h                   ; 23 右側面
         db 0C1h, 0C1h, 0C1h, 0C1h, 0C1h, 0C1h, 0C1h, 0C1h
 fn_req:         db "AIRDECK.REQ", 0
+fn_dreq:        db "AIRDESK.REQ", 0
+fn_dsts:        db "AIRDESK.STS", 0
+str_dmagic:     db "AIRDESK ", 0
+str_quit:       db "QUIT", 0
+str_hold:       db "HOLD", 0
+str_busy:       db "BUSY", 0
+str_ok:         db "OK", 0
 str_magic:      db "AIRDECK ", 0
 str_play:       db "PLAY", 0
 str_stop:       db "STOP", 0
@@ -3111,6 +3305,14 @@ mq_wait:        ds 1
 mq_cyc:         ds 1
 hdr_size:       ds 2
 boot_poll:      ds 1
+desk_boot:      ds 1
+desk_first:     ds 1
+desk_hold:      ds 1
+desk_quit:      ds 1
+desk_seq:       ds 9
+desk_last:      ds 9
+dreqbuf:        ds REQMAX + 1
+dstsbuf:        ds 32
 st_mode:        ds 1
 st_eof:         ds 1
 st_fail:        ds 1
