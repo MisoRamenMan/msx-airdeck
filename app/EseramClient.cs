@@ -230,7 +230,7 @@ public class EseramClient
             || s.IndexOf("SCCPLAY.BIN", StringComparison.OrdinalIgnoreCase) >= 0;
     }
 
-    // ESERAMair の AUTOEXEC.BAS: "shelf" = アプリ棚 (AirDesk) がある / "none" = なし
+    // ESERAMair の AUTOEXEC.BAS: "shelf" = AirDesk のランチャーがある / "none" = なし
     //  / "ours" = このアプリが書いたもの / "other" = 利用者のもの
     public string AutoexecState()
     {
@@ -242,8 +242,8 @@ public class EseramClient
 
     // MSX 側プレイヤーと自動起動の AUTOEXEC.BAS を書き込む。slot: 2, 0x82 (=2-0), 0xFF (=自動)
     // 利用者が作った AUTOEXEC.BAS があれば AUTOEXEC.BAK として残す (BAK が既にあれば上書きしない)。
-    // アプリ棚 (AirDesk) があるときは AUTOEXEC.BAS に触らず、棚に登録する。
-    // 戻り値: 棚に登録したら "SHELF"、AUTOEXEC.BAS を残したら "AUTOEXEC.BAK"、それ以外は null
+    // AirDesk のランチャーがあるときは AUTOEXEC.BAS に触らず、ランチャーに登録する。
+    // 戻り値: ランチャーに登録したら "SHELF"、AUTOEXEC.BAS を残したら "AUTOEXEC.BAK"、それ以外は null
     public string Setup(byte[] playerBin, int slot)
     {
         if (FileExists(ShelfCatalog))
@@ -267,7 +267,7 @@ public class EseramClient
 
     static string SlotText(int slot) { return slot == 0xFF ? "&HFF" : string.Format("&H{0:X2}", slot); }
 
-    // ---- アプリ棚 (AirDesk) ----
+    // ---- AirDesk のランチャー ----
     //  AIRDESK.CAT: 1 行目 AIRDESK1 / 2 行目 自動起動する ID / 3 行目 待ち秒数 / 4 行目から "ID,タイトル"
     //  (MSX の文字コード = 半角カナは Shift_JIS の 1 バイト文字と同じ)
     public const string ShelfCatalog = "AIRDESK.CAT";
@@ -282,15 +282,15 @@ public class EseramClient
         var lines = new List<string>(sjis.GetString(cat.Bytes).TrimEnd('\x1A').Replace("\r\n", "\n").Split('\n'));
         while (lines.Count > 0 && lines[lines.Count - 1].Length == 0) lines.RemoveAt(lines.Count - 1);
         if (lines.Count < 3 || lines[0] != "AIRDESK1") throw new Exception(ShelfCatalog + " の形式が違います");
-        // すでに棚にあればタイトルは利用者のものを残す
+        // すでにランチャーにあればタイトルは利用者のものを残す
         bool found = false;
         for (int i = 3; i < lines.Count; i++)
             if (lines[i].StartsWith(ShelfId + ",", StringComparison.Ordinal)) found = true;
         if (!found) lines.Add(ShelfId + "," + ShelfTitle);
 
-        // 起動用の BASIC: プレイヤーを起動し、ESC で BASIC に戻ったら棚に戻る
+        // 起動用の BASIC: プレイヤーを起動し、ESC で BASIC に戻ったらランチャーに戻る
         string app = "10 CLEAR 200,&HA000:BLOAD\"AIRDECK.BIN\":POKE &HC003," + SlotText(slot)
-                   + ":DEFUSR=&HC000:A=USR(0)\r\n20 RUN \"AIRDESK.BAS\"\r\n";
+                   + ":DEFUSR=&HC000:A=USR(0)\r\n20 ON ERROR GOTO 30:OPEN \"AIRDESK.MEM\" FOR INPUT AS #1:INPUT #1,H!:CLOSE #1:CLEAR 200,H!:RUN \"AIRDESK.BAS\"\r\n30 RUN \"AIRDESK.BAS\"\r\n";
         var b = new List<byte>(Encoding.ASCII.GetBytes(app));
         b.Add(0x1A);
         PutFile("AIRDECK.BIN", playerBin);

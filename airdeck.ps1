@@ -5,7 +5,7 @@
   .\airdeck.ps1 stop                  再生停止
   .\airdeck.ps1 convert song.vgm      変換だけ (song.scm を作る)
   .\airdeck.ps1 setup                 AIRDECK.BIN と AUTOEXEC.BAS を ESERAMair に書き込む
-                                      (アプリ棚 AirDesk があれば AUTOEXEC.BAS に触らず棚に登録する)
+                                      (ランチャー AirDesk があれば AUTOEXEC.BAS に触らずランチャーに登録する)
   .\airdeck.ps1 status                ESERAMair の状態と再生依頼を表示
 
   共通オプション: -HostName eseram.local (IP でも可)  -Port 8080
@@ -165,21 +165,21 @@ switch ($Command) {
         $bin = Join-Path $root 'build\AIRDECK.BIN'
         if (-not (Test-Path $bin)) { throw "$bin がありません。先に .\build.ps1 を実行してください" }
         $slotText = if ($Slot -eq 0xFF) { '&HFF' } else { '&H{0:X2}' -f $Slot }
-        # アプリ棚 (AirDesk) があれば AUTOEXEC.BAS に触らず、棚に登録する
+        # AirDesk のランチャーがあれば AUTOEXEC.BAS に触らず、ランチャーに登録する
         $cat = Invoke-Eseram 'GET' '/fat/files/AIRDESK.CAT' $null
         if ($cat.Status -eq 200) {
             $sjis = [Text.Encoding]::GetEncoding(932)
             $lines = @($sjis.GetString($cat.Bytes).TrimEnd([char]0x1A) -split "`r?`n")
             while ($lines.Count -gt 0 -and $lines[-1] -eq '') { $lines = @($lines[0..($lines.Count - 2)]) }
             if ($lines.Count -lt 3 -or $lines[0] -ne 'AIRDESK1') { throw 'AIRDESK.CAT の形式が違います' }
-            $app = "10 CLEAR 200,&HA000:BLOAD`"AIRDECK.BIN`":POKE &HC003,$($slotText):DEFUSR=&HC000:A=USR(0)`r`n20 RUN `"AIRDESK.BAS`"`r`n"
+            $app = "10 CLEAR 200,&HA000:BLOAD`"AIRDECK.BIN`":POKE &HC003,$($slotText):DEFUSR=&HC000:A=USR(0)`r`n20 ON ERROR GOTO 30:OPEN `"AIRDESK.MEM`" FOR INPUT AS #1:INPUT #1,H!:CLOSE #1:CLEAR 200,H!:RUN `"AIRDESK.BAS`"`r`n30 RUN `"AIRDESK.BAS`"`r`n"
             Send-File 'AIRDECK.BIN' ([IO.File]::ReadAllBytes($bin))
             Send-File 'AIRDECK.APP' ([Text.Encoding]::ASCII.GetBytes($app) + [byte]0x1A)
             if (-not ($lines | Select-Object -Skip 3 | Where-Object { $_.StartsWith('AIRDECK,') })) {
-                $lines += 'AIRDECK,AirDeck  SCC ﾌﾟﾚｲﾔｰ'    # すでに棚にあればタイトルは利用者のものを残す
+                $lines += 'AIRDECK,AirDeck  SCC ﾌﾟﾚｲﾔｰ'    # すでにランチャーにあればタイトルは利用者のものを残す
                 Send-File 'AIRDESK.CAT' ($sjis.GetBytes(($lines -join "`r`n") + "`r`n"))
             }
-            Write-Host "AIRDECK.BIN を書き込み、アプリ棚 (AirDesk) に AirDeck を登録しました (SCC スロット $slotText)。MSX のアプリ棚から起動してください。"
+            Write-Host "AIRDECK.BIN を書き込み、AirDesk のランチャーに AirDeck を登録しました (SCC スロット $slotText)。MSX のランチャーから起動してください。"
             break
         }
         # 利用者が作った AUTOEXEC.BAS があれば、-Force のときだけ AUTOEXEC.BAK として残してから書き込む

@@ -53,6 +53,9 @@ MSX-MUSIC (FM 音源) で鳴ります。SD カードやフロッピーの抜き�
       AIRDECK.BIN   … MSX 側のプレイヤー
       AUTOEXEC.BAS  … MSX の起動時にプレイヤーを自動で動かす
     ※ すでに別の AUTOEXEC.BAS があるときは、AUTOEXEC.BAK という名前で残してから書き込みます
+    ※ ESERAMair に AirDesk (作者が開発中のランチャー) が入っているときは、AUTOEXEC.BAS は
+      書き換えず、ランチャーに AirDeck を登録します。ESC か、PC の AirDesk の
+      「■ アプリを終わらせる」でランチャーに戻ります。
  4. MSX を再起動すると、黒いミニコンポ風の画面になり「WAITING FOR PC」と表示されます。
     パネルの一番下にカートリッジの種類とスロット、MSX-MUSIC があれば「FM」が出ます。
 

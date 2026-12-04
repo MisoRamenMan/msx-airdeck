@@ -50,6 +50,8 @@ MSX 実機を音楽プレーヤーにする Windows アプリです。PC で曲�
 4. MSX を再起動すると、コンポ風の画面で「WAITING FOR PC」と表示される
 5. アプリに VGM / VGZ をドラッグ＆ドロップし、ダブルクリックで再生
 
+作者が開発中のランチャー AirDesk が ESERAMair に入っているときは、「MSX側を準備…」は `AUTOEXEC.BAS` を書き換えず、ランチャーに AirDeck を登録します。ランチャーから起動した AirDeck は、ESC か、PC の AirDesk の「■ アプリを終わらせる」で終わり、ランチャーに戻ります。
+
 詳しくは [docs/user-guide.txt](docs/user-guide.txt) をご覧ください。
 
 ## 仕組み

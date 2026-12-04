@@ -65,7 +65,7 @@ try {
     Check ((Run 'setup') -eq 0) 'setup with shelf again succeeded'
     $d = Dump
     Check ((FileText $d 'AUTOEXEC.BAS') -eq "10 RUN `"AIRDESK.BAS`"`r`n") 'shelf: AUTOEXEC.BAS untouched'
-    Check ((FileText $d 'AIRDECK.APP') -match 'POKE &HC003,&H02:DEFUSR=&HC000:A=USR\(0\)\r\n20 RUN "AIRDESK.BAS"') 'shelf: AIRDECK.APP'
+    Check ((FileText $d 'AIRDECK.APP') -match 'POKE &HC003,&H02:DEFUSR=&HC000:A=USR\(0\)\r\n20 ON ERROR GOTO 30:OPEN "AIRDESK\.MEM" FOR INPUT AS #1:INPUT #1,H!:CLOSE #1:CLEAR 200,H!:RUN "AIRDESK\.BAS"\r\n30 RUN "AIRDESK\.BAS"\r\n') 'shelf: AIRDECK.APP'
     $cat = $sj.GetString([Convert]::FromBase64String($d.files.'AIRDESK.CAT'))
     Check ($cat -eq "AIRDESK1`r`n`r`n3`r`nAIRDECK,AirDeck  SCC ﾌﾟﾚｲﾔｰ`r`n") "shelf: one catalog entry ($cat)"
 

@@ -58,7 +58,7 @@ try {
     Check (-not ($dump.log | Where-Object { $_ -match 'expect=100' })) 'no Expect: 100-continue'
     Check ($c.Status() -match 'FAT12') 'status'
 
-    # アプリ棚 (AirDesk) があれば AUTOEXEC.BAS に触らず棚に登録する
+    # AirDesk のランチャーがあれば AUTOEXEC.BAS に触らずランチャーに登録する
     $sj = [Text.Encoding]::GetEncoding(932)
     $deskAuto = [Text.Encoding]::ASCII.GetBytes("10 RUN `"AIRDESK.BAS`"`r`n")
     $c.PutFile('AUTOEXEC.BAS', $deskAuto)
@@ -68,7 +68,7 @@ try {
     $dump = (Invoke-WebRequest "http://localhost:$port/__dump" -UseBasicParsing).Content | ConvertFrom-Json
     Check ([Text.Encoding]::ASCII.GetString([Convert]::FromBase64String($dump.files.'AUTOEXEC.BAS')) -eq "10 RUN `"AIRDESK.BAS`"`r`n") 'shelf: AUTOEXEC.BAS untouched'
     $app = [Text.Encoding]::ASCII.GetString([Convert]::FromBase64String($dump.files.'AIRDECK.APP'))
-    Check ($app -eq "10 CLEAR 200,&HA000:BLOAD`"AIRDECK.BIN`":POKE &HC003,&H82:DEFUSR=&HC000:A=USR(0)`r`n20 RUN `"AIRDESK.BAS`"`r`n" + [char]0x1A) 'shelf: AIRDECK.APP (slot 2-0, back to shelf)'
+    Check ($app -eq "10 CLEAR 200,&HA000:BLOAD`"AIRDECK.BIN`":POKE &HC003,&H82:DEFUSR=&HC000:A=USR(0)`r`n20 ON ERROR GOTO 30:OPEN `"AIRDESK.MEM`" FOR INPUT AS #1:INPUT #1,H!:CLOSE #1:CLEAR 200,H!:RUN `"AIRDESK.BAS`"`r`n30 RUN `"AIRDESK.BAS`"`r`n" + [char]0x1A) 'shelf: AIRDECK.APP (slot 2-0, back to shelf)'
     $cat = $sj.GetString([Convert]::FromBase64String($dump.files.'AIRDESK.CAT'))
     Check ($cat -eq "AIRDESK1`r`nKEYCHK`r`n3`r`nKEYCHK,KEY`r`nAIRDECK,AirDeck  SCC ﾌﾟﾚｲﾔｰ`r`n") "shelf: catalog entry added ($cat)"
     $c.PutFile('AIRDESK.CAT', $sj.GetBytes("AIRDESK1`r`nAIRDECK`r`n5`r`nAIRDECK,My Deck`r`n"))

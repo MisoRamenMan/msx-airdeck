@@ -122,7 +122,7 @@ public class ProgressStrip : Control
 
 public class MainForm : Form
 {
-    public const string AppVersion = "1.1";
+    public const string AppVersion = "1.2";
 
     // 画面
     TextBox hostBox, searchBox, logBox;
@@ -933,7 +933,7 @@ public class MainForm : Form
             RunNet("MSX側の準備", c => c.Setup(bin, slot) ?? "", r2 =>
             {
                 if (r2 == "SHELF")
-                    Log("AIRDECK.BIN を書き込み、アプリ棚 (AirDesk) に AirDeck を登録しました。MSX のアプリ棚から起動してください。");
+                    Log("AIRDECK.BIN を書き込み、AirDesk のランチャーに AirDeck を登録しました。MSX のランチャーから起動してください。");
                 else
                 {
                     if (r2.Length > 0) Log("元の AUTOEXEC.BAS を " + r2 + " として残しました。");
@@ -959,7 +959,7 @@ public class MainForm : Form
             f.Controls.Add(new Label
             {
                 Text = "MSX側プレイヤー (AIRDECK.BIN) を ESERAMair に書き込みます。\n"
-                     + "アプリ棚 (AirDesk) があれば棚に登録し、なければ\n起動時に自動実行する AUTOEXEC.BAS を書き込みます。",
+                     + "AirDesk のランチャーがあればランチャーに登録し、なければ\n起動時に自動実行する AUTOEXEC.BAS を書き込みます。",
                 Location = new Point(12, 12), AutoSize = true
             });
             f.Controls.Add(new Label { Text = "SCC カートのスロット:", Location = new Point(12, 82), AutoSize = true });
