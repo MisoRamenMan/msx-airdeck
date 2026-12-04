@@ -286,7 +286,8 @@ public class MainForm : Form
         // ---- 接続 ----
         var top = NewRow();
         top.Controls.Add(new Label { Text = "ESERAMair:", AutoSize = true, Margin = new Padding(4, 7, 0, 0) });
-        hostBox = new TextBox { Width = 170, Margin = new Padding(4, 4, 0, 0) };
+        // 初期値は ESERAMair の名前 (mDNS)。DHCP で IP が変わっても入れ直さずに済む。IP も入れられる
+        hostBox = new TextBox { Width = 170, Margin = new Padding(4, 4, 0, 0), Text = "eseram.local" };
         top.Controls.Add(hostBox);
         AddButton(top, "接続確認", delegate { CheckConnection(); });
         AddButton(top, "MSX側を準備…", delegate { SetupMsx(); });
@@ -986,7 +987,7 @@ public class MainForm : Form
                 int eq = line.IndexOf('=');
                 if (eq < 0) continue;
                 string k = line.Substring(0, eq), v = line.Substring(eq + 1);
-                if (k == "host") hostBox.Text = v;
+                if (k == "host") { if (v.Trim().Length > 0) hostBox.Text = v; }
                 else if (k == "auto") autoNext.Checked = v == "1";
                 else if (k == "loops") { int n; if (int.TryParse(v, out n) && n >= 1 && n <= 9) loopCount.Value = n; }
                 else if (k == "slot") { int n; if (int.TryParse(v, out n)) setupSlot = n; }

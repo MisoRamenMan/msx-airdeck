@@ -43,7 +43,7 @@ MSX 実機を音楽プレーヤーにする Windows アプリです。PC で曲�
 ## 使い方（概要）
 
 1. ESERAMair を Nextor で使える状態にする（ESERAMair の公式ドキュメント参照）
-2. `AirDeck.exe` を起動し、ESERAMair の IP アドレスを入れて「接続確認」
+2. `AirDeck.exe` を起動して「接続確認」（アドレス欄は最初から ESERAMair の名前 `eseram.local` になっています。つながらないときは ESERAMair の IP アドレスを入れる）
 3. 「MSX側を準備…」でサウンドカートリッジのスロットを選ぶと、MSX 側のプレイヤーと自動起動の設定が ESERAMair に書き込まれる
 4. MSX を再起動すると、コンポ風の画面で「WAITING FOR PC」と表示される
 5. アプリに VGM / VGZ をドラッグ＆ドロップし、ダブルクリックで再生
