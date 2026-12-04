@@ -13,7 +13,8 @@ MSX 実機を音楽プレーヤーにする Windows アプリです。PC で曲�
 
 <sub>MSX 実機の画面（Sony HB-F1XV）。左: SCC の曲（SD スナッチャー）、右: FM 音源の曲</sub>
 
-<img src="docs/images/app.png" width="810" alt="Windows アプリの画面">
+<img width="829" height="582" alt="image" src="https://github.com/user-attachments/assets/86ba6f2b-9559-4afb-8751-df66cad847ee" />
+
 
 ## 特長
 
