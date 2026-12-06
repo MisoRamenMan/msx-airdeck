@@ -47,7 +47,7 @@ public static class Preview
         cpu.SP = 0xF000;
 
         // 検出結果の代わり
-        Set("scc_slot", 2); Set("scc_type", 7); Set("ram_base", 0);
+        Set("scc_slot", 2); Set("scc_type", 7); Set("ram_base", 0); Set("scc_ok", 1);
         Call("gfx_init");
         Call("draw_static");
         cpu.A = 2; Call("set_meter_layout");
@@ -87,6 +87,7 @@ public static class Preview
         int rc = args.Length > 3 ? PlayTest(args[3]) : 0;
         if (rc == 0 && args.Length > 4) rc = StreamTest(args[4], args[3]);
         if (rc == 0 && DeskTest() != 0) rc = 1;
+        if (rc == 0 && NoCartTest(outDir) != 0) rc = 1;
         return rc;
     }
 
@@ -123,7 +124,7 @@ public static class Preview
         cpu.Out = (p, v) => { if (p == 0xA0) psgSel = v & 15; else if (p == 0xA1) psg[psgSel] = v; else OutPort(p, v); };
         cpu.Mem[S("old_hook")] = 0xC9;          // 元のフックの代わり (RET)
         for (int i = 0x9800; i < 0x98A0; i++) cpu.Mem[i] = 0xFF;
-        Set("ram_base", 0); Set("playing", 0); Set("st_mode", 0); Set("st_fail", 0); Set("lastlen", 0);
+        Set("ram_base", 0); Set("scc_ok", 1); Set("playing", 0); Set("st_mode", 0); Set("st_fail", 0); Set("lastlen", 0);
 
         if (!Request("AIRDECK 1 PLAY AD0001.SCM")) return 1;
         Console.WriteLine(string.Format("StreamTest: st_mode={0} playing={1} status reads={2}", cpu.Mem[S("st_mode")], cpu.Mem[S("playing")], bdosReads));
@@ -176,6 +177,28 @@ public static class Preview
         if (afterBoot != 0 || afterNew != 1) bad++;
 
         return bad == 0 ? 0 : 1;
+    }
+
+    // SCC カートが無いとき: 起動して画面に「NO SCC CART」、PLAY は読み込まずに状態欄で知らせる (演奏しない)
+    static int NoCartTest(string outDir)
+    {
+        int bad = 0;
+        foreach (int err in new[] { 1, 2 })     // 1 = SCCE_NONE, 2 = SCCE_NORAM
+        {
+            Set("scc_ok", 0); Set("scc_err", err); Set("playing", 0); Set("st_mode", 0); Set("lastlen", 0);
+            Call("draw_static");
+            cpu.HL = (ushort)S("st_wait"); cpu.A = 20; Call("set_status");
+            int reads = bdosReads;
+            files["AD0002.SCM"] = new byte[16];
+            Request("AIRDECK 5 PLAY AD0002.SCM");
+            bool ok = cpu.Mem[S("playing")] == 0 && bdosReads == reads && cpu.Mem[S("lastlen")] == cpu.Mem[S("reqlen")];
+            Console.WriteLine(string.Format("NoCartTest: scc_err={0}: playing={1} file reads={2} request done={3} {4}",
+                err, cpu.Mem[S("playing")], bdosReads - reads, cpu.Mem[S("lastlen")] == cpu.Mem[S("reqlen")], ok ? "ok" : "FAIL"));
+            if (!ok) bad++;
+            Render(Path.Combine(outDir, err == 1 ? "preview-nocart.png" : "preview-noram.png"));
+        }
+        Set("scc_ok", 1);
+        return bad;
     }
 
     // ランチャー (AirDesk) の AIRDESK.REQ: QUIT で終わる、HOLD の間は読まない、ほかは BUSY、起動時に残っていた依頼は無視

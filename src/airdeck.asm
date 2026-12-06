@@ -91,6 +91,8 @@ T_LEDA0     equ 19
 T_NOTE      equ 20
 T_PLAY      equ 21
 T_STOP      equ 22
+SCCE_NONE   equ 1           ; scc_err: SCC カートが無い
+SCCE_NORAM  equ 2           ; scc_err: SCC はあるが RAM が無い
 T_SIDE_R    equ 23
 DECOR_N     equ 24
                             ; 32-127  : 表示管の文字 (ASCII そのまま)
@@ -137,35 +139,38 @@ start:
         ld      hl,msg_title
         call    puts
 
+        ; SCC カートは無くても起動する。有無は画面のカート欄と、PLAY のときの表示で知らせる
+        xor     a
+        ld      (scc_ok),a
+        ld      (ram_base),a
+        ld      a,SCCE_NONE
+        ld      (scc_err),a
         ld      a,(cfg_slot)
         cp      0FFh
         jr      z,.auto
         call    fix_slot_id
+        bit     7,a             ; 拡張スロット = SCC カートではない (SD Mapper など)。
+        jr      nz,.noscc       ;  ほかのカートに書き込まないよう、調べずに「なし」とする
         call    scc_use_slot
         jr      .chk
 .auto:  call    scc_detect
-.chk:   jr      nc,.found
-        ld      hl,msg_noscc
-        call    puts
-        jp      exit
-.found:
+.chk:   jr      c,.noscc
         ld      a,(scc_slot)
         bit     7,a
-        jr      z,.prim
-        ld      hl,msg_expanded
-        call    puts
-        jp      exit
-.prim:  ld      a,(scc_type)
+        jr      nz,.noscc
+        ld      a,(scc_type)
         ld      b,0
         bit     2,a
         jr      nz,.base
         ld      b,8
         bit     3,a
         jr      nz,.base
-        ld      hl,msg_noram
-        call    puts
-        jp      exit
-.base:  ld      a,b
+        ld      a,SCCE_NORAM    ; SCC はあるが RAM が無い (曲を読み込めない)
+        ld      (scc_err),a
+        jr      .noscc
+.base:  ld      a,1
+        ld      (scc_ok),a
+        ld      a,b
         ld      (ram_base),a
         ld      a,(scc_slot)    ; 割り込み中にページ1/2へ出す基本スロットのビット
         and     3
@@ -176,7 +181,7 @@ start:
         add     a,a
         add     a,c
         ld      (irq_pp),a
-
+.noscc:
         call    fm_detect       ; MSX-MUSIC を探す
         xor     a
         ld      (song_ended),a
@@ -621,6 +626,18 @@ handle_req:
         djnz    .f
 .fe:    xor     a
         ld      (de),a
+        ld      a,(scc_ok)      ; 曲はカートの RAM に読み込むので、カートが無ければ演奏できない
+        or      a
+        jr      nz,.hascart
+        ld      hl,st_e_noscc
+        ld      a,(scc_err)
+        cp      SCCE_NORAM
+        jr      nz,.nc
+        ld      hl,st_e_noram
+.nc:    ld      a,T_STOP
+        call    set_status
+        jp      save_last
+.hascart:
         xor     a
         ld      (st_mode),a
         call    halt_song
@@ -1834,7 +1851,17 @@ draw_static:
         call    led_disk
         ; カートの情報
         ld      de,cartbuf
-        ld      hl,str_cart
+        ld      a,(scc_ok)
+        or      a
+        jr      nz,.c0
+        ld      hl,str_nocart   ; "NO SCC CART" / "SCC CART  NO RAM"
+        ld      a,(scc_err)
+        cp      SCCE_NORAM
+        jr      nz,.c3
+        ld      hl,str_cartnoram
+.c3:    call    strcpy
+        jr      .c4
+.c0:    ld      hl,str_cart
         call    strcpy
         ld      hl,str_snatcher
         ld      a,(ram_base)
@@ -1851,7 +1878,7 @@ draw_static:
         inc     de
         xor     a
         ld      (de),a
-        ld      a,(fm_ok)       ; MSX-MUSIC があれば "FM" も表示
+.c4:    ld      a,(fm_ok)       ; MSX-MUSIC があれば "FM" も表示
         or      a
         jr      z,.c2
         ld      hl,str_fm
@@ -2746,6 +2773,8 @@ str_load:       db "LOAD", 0
 str_disk:       db "DISK", 0
 str_esc:        db "ESC:OFF", 0
 str_cart:       db "CART ", 0
+str_nocart:     db "NO SCC CART", 0
+str_cartnoram:  db "SCC CART  NO RAM", 0
 str_snatcher:   db "SNATCHER", 0
 str_sdsnatcher: db "SD SNATCHER", 0
 str_slot:       db "  SLOT ", 0
@@ -2771,12 +2800,10 @@ st_e_read:      db "READ ERROR", 0
 st_e_nofile:    db "FILE NOT FOUND", 0
 st_e_format:    db "BAD SCM FILE", 0
 st_e_big:       db "TOO BIG", 0
+st_e_noscc:     db "NO SCC CART", 0
+st_e_noram:     db "NO RAM ON CART", 0
 
 msg_title:      db "MSX AIRDECK for ESERAM Air", 13, 10, 0
-msg_noscc:      db "SCC cartridge not found.", 13, 10, 0
-msg_expanded:   db "Expanded slot is not supported.", 13, 10, 0
-msg_noram:      db "No RAM on the SCC cartridge.", 13, 10
-                db "Use SNATCHER / SD SNATCHER cart.", 13, 10, 0
 msg_bye:        db "Bye.", 13, 10, 0
 
 page2_end:
@@ -3244,6 +3271,8 @@ hook_on:        ds 1
 old_hook:       ds 5
 gfx_on:         ds 1
 ram_base:       ds 1
+scc_ok:         ds 1            ; 1 = 曲を読み込める SCC カートがある
+scc_err:        ds 1            ; SCCE_NONE / SCCE_NORAM
 cur_block:      ds 1
 wait_cnt:       ds 1
 sptr:           ds 2
