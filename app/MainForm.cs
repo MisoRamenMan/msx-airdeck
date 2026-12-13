@@ -122,7 +122,7 @@ public class ProgressStrip : Control
 
 public class MainForm : Form
 {
-    public const string AppVersion = "1.2";
+    public const string AppVersion = "1.3";
 
     // 画面
     TextBox hostBox, searchBox, logBox;

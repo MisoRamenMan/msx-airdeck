@@ -37,7 +37,7 @@ MSX 実機を音楽プレーヤーにする Windows アプリです。PC で曲�
 
 ## ダウンロード
 
-[Releases](../../releases) から `MSX-AirDeck-v1.0.zip` をダウンロードして展開してください。中身は次の 2 つです。
+[Releases](../../releases) から `MSX-AirDeck-v1.3.zip` をダウンロードして展開してください。中身は次の 2 つです。
 
 - `AirDeck.exe` … アプリ本体（MSX 側のプレイヤーも入っています）
 - `はじめにお読みください.txt` … 準備・使い方・困ったときの説明書（[docs/user-guide.txt](docs/user-guide.txt) と同じ内容）
