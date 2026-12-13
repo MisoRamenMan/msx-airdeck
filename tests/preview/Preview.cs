@@ -252,9 +252,12 @@ public static class Preview
         return e.Length > 0 ? n + "." + e : n;
     }
 
+    static int flushes;
     static void Bdos()
     {
         int fcb = cpu.DE;
+        if ((cpu.C == 0x0F || cpu.C == 0x16) && FcbName(fcb).StartsWith("AIRDESK.") && cpu.Mem[fcb] != 1)
+            throw new Exception("AIRDESK.* は A: (ドライブ 1) で開く: " + FcbName(fcb) + " drive=" + cpu.Mem[fcb]);
         switch (cpu.C)
         {
             case 0x0F:
@@ -267,6 +270,8 @@ public static class Preview
                 }
             case 0x10: cpu.A = 0; break;
             case 0x1A: dta = cpu.DE; break;
+            case 0x6F: cpu.B = 2; cpu.A = 0; break;             // _DOSVER: DOS2 (Nextor) として、_FLUSH も通る
+            case 0x5F: flushes++; cpu.A = 0; break;            // _FLUSH
             case 0x27:
                 {
                     byte[] f = files[FcbName(fcb)];
