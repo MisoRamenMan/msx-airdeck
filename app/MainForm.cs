@@ -751,18 +751,38 @@ public class MainForm : Form
 
     // ------------------------------------------------------------------ 通信
     // ESERAMair は同時に 1 リクエストしか受けないので、通信は常に 1 つずつ
+    string okHost;
     void RunNet(string what, Func<EseramClient, string> work, Action<string> done, Action failed = null)
     {
         if (busy) { Log("前の通信が終わるまでお待ちください。"); return; }
-        EseramClient client;
-        try { client = new EseramClient(hostBox.Text); }
+        string host = hostBox.Text;
+        try { new EseramClient(host); }
         catch (Exception ex) { Log(ex.Message); return; }
         busy = true;
         UseWaitCursor = true;
-        Task.Run(() => work(client)).ContinueWith(t =>
+        string picked = host;
+        Task.Run(() =>
+        {
+            // IP アドレスでつながらなければ eseram.local に切り替える (IP は DHCP で変わるため)。
+            //  一度つながったアドレスは確かめ直さない (通信を増やさないため)
+            if (host != okHost)
+            {
+                string p = null;
+                try { p = EseramClient.PickHost(host); } catch (Exception) { }
+                if (p != null) picked = p;
+            }
+            return work(new EseramClient(picked));
+        }).ContinueWith(t =>
         {
             busy = false;
             UseWaitCursor = false;
+            if (picked != host && hostBox.Text == host)
+            {
+                hostBox.Text = picked;
+                Log(host + " につながらないので、" + picked + " にしました (ESERAMair の IP は変わることがあります)");
+                SaveAll();
+            }
+            okHost = t.IsFaulted ? null : picked;     // 失敗したら次は確かめ直す
             if (t.IsFaulted)
             {
                 var ex = t.Exception.GetBaseException();

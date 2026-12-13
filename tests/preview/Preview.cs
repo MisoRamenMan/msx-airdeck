@@ -38,6 +38,7 @@ public static class Preview
         MakeFont(0x1BBF);
         cpu.Mem[0x0004] = 0xBF; cpu.Mem[0x0005] = 0x1B;
         cpu.Mem[0x002D] = 2;          // MSX2+
+        cpu.Mem[0xFB20] = 1;          // HOKVLD: EXTBIO がある (TCP/IP UNAPI で IP を調べる)
         int[] defPal = { 0x000, 0x000, 0x161, 0x373, 0x117, 0x237, 0x511, 0x267, 0x711, 0x733, 0x661, 0x664, 0x141, 0x625, 0x555, 0x777 };
         for (int i = 0; i < 16; i++) pal[i] = defPal[i];
 
@@ -52,6 +53,8 @@ public static class Preview
         Call("draw_static");
         cpu.A = 2; Call("set_meter_layout");
         cpu.HL = (ushort)S("st_wait"); cpu.A = 20; Call("set_status");
+        Call("ip_get");               // ESERAMair の IP (TCP/IP UNAPI) -> 待っている間の曲名の行
+        { string ip = Encoding.ASCII.GetString(cpu.Mem, S("ipline"), 21); if (ip != "ESERAMAIR 192.168.1.9") throw new Exception("ipline = " + ip); Console.WriteLine("ip line: " + ip + " ok"); }
         Call("clear_song_info");
         for (int c = 0; c < 8; c++) { for (int k = 0; k < 5; k++) cpu.Mem[S("meter_st") + c * 5 + k] = 0; cpu.Mem[S("meter_st") + c * 5 + 3] = 0xFF; }
         Call("meter_update");
@@ -88,6 +91,7 @@ public static class Preview
         if (rc == 0 && args.Length > 4) rc = StreamTest(args[4], args[3]);
         if (rc == 0 && DeskTest() != 0) rc = 1;
         if (rc == 0 && NoCartTest(outDir) != 0) rc = 1;
+        if (rc == 0 && args.Length > 4 && RamTest(args[4], args[3], outDir) != 0) rc = 1;
         return rc;
     }
 
@@ -198,6 +202,86 @@ public static class Preview
             Render(Path.Combine(outDir, err == 1 ? "preview-nocart.png" : "preview-noram.png"));
         }
         Set("scc_ok", 1);
+        return bad;
+    }
+
+    // ---------------------------------------------------------------------------
+    // SCC カートが無いとき: メモリマッパー (DOS2 のマッパー支援ルーチン) のセグメントを 8 つ借りて曲を読み込み、
+    // FM・PSG だけ演奏する。SCC のレジスタ (ページ2) やカートのバンクレジスタには書かない。
+    // ---------------------------------------------------------------------------
+    static bool mapperOn; static int allocNext, allocLimit, freed, fdSeg = 2;
+    static byte[] mapRam = new byte[0x40000];
+
+    static int RamTest(string bigPath, string smallPath, string outDir)
+    {
+        int bad = 0;
+        corruptEvery = 0;
+        // 借りられないとき (セグメントが 5 つしかない): 借りた分を返して、演奏できないまま
+        mapperOn = true; allocNext = 4; allocLimit = 5; freed = 0;
+        Set("scc_ok", 0); Set("ram_mode", 0); Set("playing", 0); Set("st_mode", 0);
+        Call("ram_setup");
+        bool okf = cpu.Mem[S("ram_mode")] == 0 && cpu.Mem[S("scc_ok")] == 0 && freed == 5;
+        Console.WriteLine(string.Format("RamTest: 足りないとき ram_mode={0} scc_ok={1} freed={2} {3}", cpu.Mem[S("ram_mode")], cpu.Mem[S("scc_ok")], freed, okf ? "ok" : "FAIL"));
+        if (!okf) bad++;
+        // 借りられるとき
+        allocNext = 4; allocLimit = 100; freed = 0;
+        Call("ram_setup");
+        bool oks = cpu.Mem[S("ram_mode")] == 1 && cpu.Mem[S("scc_ok")] == 1 && cpu.Mem[S("map_segs")] == 4 && cpu.Mem[S("map_segs") + 7] == 11 && cpu.Mem[S("map_p1")] == 2;
+        Console.WriteLine(string.Format("RamTest: セグメントを借りた ram_mode={0} segs={1}-{2} {3}", cpu.Mem[S("ram_mode")], cpu.Mem[S("map_segs")], cpu.Mem[S("map_segs") + 7], oks ? "ok" : "FAIL"));
+        if (!oks) return 1;
+
+        int illegal = 0;
+        cpu.ReadHook = a => (a >= 0x4000 && a < 0x6000) ? mapRam[fdSeg * 0x4000 + (a - 0x4000)] : cpu.Mem[a];
+        cpu.WriteHook = (a, v) =>
+        {
+            if (a >= 0x4000 && a < 0x6000) { mapRam[fdSeg * 0x4000 + (a - 0x4000)] = v; return; }
+            if (a == 0x9000 || a == 0xBFFE || a == 0xBFFF || (a >= 0x9800 && a < 0x98A0) || (a >= 0x6000 && a < 0x8000)) { illegal++; return; }
+            cpu.Mem[a] = v;
+        };
+        int[] psg = new int[16]; for (int i = 0; i < 16; i++) psg[i] = -1;
+        int psgSel = 0;
+        cpu.Out = (p, v) => { if (p == 0xA0) psgSel = v & 15; else if (p == 0xA1) psg[psgSel] = v; else if (p == 0xFD) fdSeg = v; else OutPort(p, v); };
+        for (int i = 0x9800; i < 0x98A0; i++) cpu.Mem[i] = 0xFF;
+
+        foreach (var song in new[] { new { Path = bigPath, Name = "AD0011.SCM", Stream = 1 }, new { Path = smallPath, Name = "AD0012.SCM", Stream = 0 } })
+        {
+            byte[] d = File.ReadAllBytes(song.Path);
+            files[song.Name] = d;
+            Array.Clear(mapRam, 0, mapRam.Length);
+            if (!Request("AIRDECK " + (20 + song.Stream) + " PLAY " + song.Name)) return 1;
+            if (cpu.Mem[S("playing")] != 1 || cpu.Mem[S("st_mode")] != song.Stream) { Console.WriteLine("RamTest: 演奏が始まらない " + song.Name); return 1; }
+            if (fdSeg != 2) { Console.WriteLine("RamTest: 読み込みのあとページ1 のセグメントが戻っていない"); bad++; }
+            int frames, loopFrame;
+            SccConvert.MeasureScm(d, out frames, out loopFrame);
+            var sim = SccConvert.Simulate(d, Math.Min(frames + 400, 8000));
+            int mism = 0;
+            for (int f = 0; f < sim.Count; f++)
+            {
+                Call("irq_handler");
+                if (fdSeg != 2) { bad++; break; }
+                if (song.Stream == 1) Call("stream_fill");
+                int[] e = sim[f];
+                for (int r = 0x90; r < 0xE0; r++)
+                {
+                    if (e[r] < 0 || r == 0x9E || r == 0x9F) continue;
+                    if (RegGot(r, psg) != e[r]) { if (mism < 5) Console.WriteLine(string.Format("RamTest frame {0} reg {1:X2}: expected {2} got {3}", f, r, e[r], RegGot(r, psg))); mism++; }
+                }
+            }
+            bool sccUntouched = true;
+            for (int i = 0x9800; i < 0x98A0; i++) if (cpu.Mem[i] != 0xFF) sccUntouched = false;
+            Console.WriteLine(string.Format("RamTest: {0} ({1}) {2} frames, FM/PSG mismatches={3}, SCC/バンクへの書き込み={4} {5}",
+                song.Name, song.Stream == 1 ? "読み足し" : "一括", sim.Count, mism, illegal, mism == 0 && illegal == 0 && sccUntouched ? "ok" : "FAIL"));
+            if (mism != 0 || illegal != 0 || !sccUntouched) bad++;
+        }
+        Set("fm_ok", 1);
+        Call("draw_static");
+        Render(Path.Combine(outDir, "preview-ramplay.png"));
+        Call("halt_song");
+        Call("ram_free");
+        bool okr = freed == 8 && cpu.Mem[S("ram_mode")] == 0;
+        Console.WriteLine(string.Format("RamTest: 終わるときにセグメントを返す freed={0} {1}", freed, okr ? "ok" : "FAIL"));
+        if (!okr) bad++;
+        mapperOn = false;
         return bad;
     }
 
@@ -370,7 +454,7 @@ public static class Preview
 
     static bool Bios(ushort pc)
     {
-        if (pc >= 0x0100 && pc != 0xF37D) return false;
+        if (pc >= 0x0100 && pc != 0xF37D && pc != 0xFFCA && !(pc >= 0xF200 && pc < 0xF230)) return false;
         switch (pc)
         {
             case 0xF37D: Bdos(); break;
@@ -382,6 +466,25 @@ public static class Preview
                 for (int i = 0; i < 0x1800; i++) vram[0x2000 + i] = 0xF1;
                 break;
             case 0x00A2: console.Append((char)cpu.A); break;
+            case 0xF200:   // ALL_SEG (マッパー支援ルーチン)
+                if (cpu.A != 0 || cpu.B != 0) throw new Exception("unexpected ALL_SEG");
+                if (allocNext - 4 >= allocLimit) cpu.F |= 1;
+                else { cpu.A = (byte)allocNext++; cpu.B = 0x8A; cpu.F &= 0xFE; }
+                break;
+            case 0xF203:   // FRE_SEG
+                if (cpu.B != 0x8A) throw new Exception("unexpected FRE_SEG slot");
+                freed++; cpu.F &= 0xFE; break;
+            case 0xF221: cpu.A = 2; break;   // GET_P1
+            case 0xFFCA:   // EXTBIO: マッパー支援ルーチンの表 (D=4 E=2)、UNAPI "TCP/IP" (ESERAMair の FW v1.4 から)
+                if (cpu.DE == 0x0402) { if (mapperOn) { cpu.A = 32; cpu.B = 0x8A; cpu.C = 24; cpu.HL = 0xF200; } break; }
+                if (cpu.DE != 0x2222 || Encoding.ASCII.GetString(cpu.Mem, 0xF847, 7) != "TCP/IP\0") throw new Exception("unexpected EXTBIO");
+                if (cpu.A == 0) cpu.B = 1;
+                else if (cpu.A == 1) { cpu.A = 1; cpu.B = 0xFF; cpu.HL = 0x4100; }
+                break;
+            case 0x001C:   // CALSLT: TCPIP_GET_IPINFO (自分の IP) -> 192.168.1.9
+                if (cpu.IX != 0x4100 || cpu.IY >> 8 != 1 || cpu.A != 2 || cpu.B != 1) throw new Exception("unexpected CALSLT");
+                cpu.A = 0; cpu.HL = 0xA8C0; cpu.DE = 0x0901;
+                break;
             default: throw new Exception("unexpected BIOS call " + pc.ToString("X4"));
         }
         cpu.PC = cpu.Pop();

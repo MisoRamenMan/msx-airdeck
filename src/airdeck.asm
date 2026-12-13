@@ -3,6 +3,8 @@
 ;
 ;  PC が ESERAMair の RAM ディスクに置いた AIRDECK.REQ を 2 秒ごとに読み、
 ;  指定された曲 (.SCM) をサウンドカートリッジの RAM に読み込んで演奏する。
+;  SCC カートが無いときは、メモリマッパー (SD Mapper など) の 8 セグメントの前半 8KB ずつに読み込み、
+;  FM と PSG だけ演奏する (SCC の書き込みは飛ばす)。
 ;  演奏は VSYNC 割り込み (H.TIMI) で行い、画面は SCREEN 2 のタイルで描く。
 ;
 ;  起動 (Disk BASIC):
@@ -42,6 +44,10 @@ F_WRBLK     equ 26h
 H_TIMI      equ 0FD9Fh
 
 CGTABL      equ 0004h       ; BIOS フォントへのポインタ
+CALSLT      equ 001Ch
+HOKVLD      equ 0FB20h      ; bit0 = 拡張 BIOS (EXTBIO) がある
+EXTBIO      equ 0FFCAh
+ARG         equ 0F847h      ; UNAPI の名前を置く場所
 MSXVER      equ 002Dh       ; 0=MSX1 1=MSX2 2=MSX2+ 3=turboR
 DISSCR      equ 0041h
 ENASCR      equ 0044h
@@ -127,6 +133,7 @@ start:
         ld      sp,stack_top
         xor     a
         ld      (hook_on),a
+        ld      (ram_mode),a
         ld      (playing),a
         ld      (gfx_on),a
         ld      (st_mode),a
@@ -182,6 +189,9 @@ start:
         add     a,c
         ld      (irq_pp),a
 .noscc:
+        ld      a,(scc_ok)      ; 曲を読み込める SCC カートが無ければ、メモリマッパーに読み込む (FM・PSG だけ鳴らす)
+        or      a
+        call    z,ram_setup
         call    fm_detect       ; MSX-MUSIC を探す
         xor     a
         ld      (song_ended),a
@@ -215,6 +225,7 @@ start:
         add     hl,de
         djnz    .lst
 
+        call    ip_get          ; ESERAMair の IP アドレス (待っている間、曲名の行に出す)
         call    gfx_init
         call    draw_static
         ld      a,2             ; 最初は SCC + PSG の並び
@@ -293,6 +304,7 @@ quit:
 exit:
         call    hook_remove
         call    gfx_exit
+        call    ram_free        ; メモリマッパーのセグメントを返す
         ld      hl,(old_diskve)
         ld      (DISKVE),hl
         ei
@@ -1361,6 +1373,87 @@ puts:   ld      a,(hl)
 ;  内蔵 (MSX2+ など): 4018h に "APRLOPLL"。I/O ポート 7Ch/7Dh はそのまま使える
 ;  FM-PAC カートリッジ: 401Ch に "PAC2OPLL"。7FF6h の bit0 を立てると I/O が有効になる
 ; ---------------------------------------------------------------------------
+; ---------------------------------------------------------------------------
+; SCC カートが無いとき: メモリマッパーのセグメントを 8 つ借りて、曲を読み込む場所にする
+;  (MSX-DOS2 / Nextor のマッパー支援ルーチン。DOS1 やマッパーが小さいときは借りられず、演奏できないまま)
+;  ブロック n = セグメント map_segs[n] の 4000h-5FFFh (カートの 8KB ブロックと同じ扱い)
+; ---------------------------------------------------------------------------
+ram_setup:
+        ld      a,(HOKVLD)
+        rrca
+        ret     nc
+        xor     a
+        ld      h,a
+        ld      l,a
+        ld      de,0402h        ; マッパー支援ルーチンの表
+        call    EXTBIO          ; -> B = 主マッパーのスロット、HL = 表 (無ければ 0 のまま)
+        ld      a,h
+        or      l
+        ret     z
+        ld      (map_tbl),hl
+        ld      a,b
+        ld      (map_slot),a
+        call    scc_save_slots  ; orig_p1 (BASIC ROM) を控える
+        ld      hl,map_segs
+        ld      b,8
+.a:     push    bc
+        push    hl
+        xor     a               ; ユーザー用
+        ld      b,a             ; 主マッパーから
+        ld      hl,(map_tbl)    ; ALL_SEG
+        call    .jp
+        pop     hl
+        pop     bc
+        jr      c,.fail
+        ld      (hl),a
+        inc     hl
+        djnz    .a
+        ld      hl,(map_tbl)    ; GET_P1: いまのページ1 のセグメント (戻すときに使う)
+        ld      de,21h
+        add     hl,de
+        call    .jp
+        ld      (map_p1),a
+        ld      a,1
+        ld      (ram_mode),a
+        ld      (scc_ok),a
+        xor     a
+        ld      (ram_base),a
+        ret
+.fail:  ld      a,8             ; 借りられた分だけ返す
+        sub     b
+        jr      ram_free_n
+.jp:    jp      (hl)
+
+; 借りたセグメントを返す
+ram_free:
+        ld      a,(ram_mode)
+        or      a
+        ret     z
+        xor     a
+        ld      (ram_mode),a
+        ld      a,8
+; A = 返す数 (map_segs の先頭から)
+ram_free_n:
+        or      a
+        ret     z
+        ld      b,a
+        ld      hl,map_segs
+.f:     push    bc
+        push    hl
+        ld      a,(map_slot)
+        ld      b,a
+        ld      a,(hl)
+        ld      hl,(map_tbl)    ; FRE_SEG
+        inc     hl
+        inc     hl
+        inc     hl
+        call    ram_setup.jp
+        pop     hl
+        pop     bc
+        inc     hl
+        djnz    .f
+        ret
+
 fm_detect:
         xor     a
         ld      (fm_ok),a
@@ -1746,6 +1839,111 @@ fill_color:
         ret
 
 ; A=文字 DE=転送先 8 バイト (BIOS フォントから)
+; ESERAMair の IP アドレスを TCP/IP UNAPI (ESERAMair の Nextor ドライバ、FW v1.4 から) で調べて
+;  ipline に "ESERAMAIR 192.168.1.9" の形で入れる。UNAPI がない・ROM でない・エラー・0.0.0.0 なら
+;  "ESERAMAIR ESERAM.LOCAL" (ERA Launcher の ip_get と同じ調べ方)
+ip_get:
+        ld      hl,str_ipname
+        ld      de,ipline
+        ld      bc,23
+        ldir
+        ld      a,(HOKVLD)
+        rrca
+        ret     nc
+        call    .name
+        xor     a
+        ld      b,a
+        ld      de,2222h
+        call    EXTBIO          ; -> B = 見つかった数
+        ld      a,b
+        or      a
+        ret     z
+        call    .name           ; ARG がこわされていてもいいように置き直す
+        ld      a,1
+        ld      de,2222h
+        call    EXTBIO          ; -> A = スロット、B = セグメント (FFh = ROM)、HL = 入口
+        ld      (ipent),hl
+        ld      c,a
+        ld      a,h
+        cp      0C0h
+        jr      nc,.p3          ; ページ 3 なら直接呼ぶ
+        ld      a,b
+        inc     a
+        ret     nz              ; マッパーの RAM にあるものは呼ばない
+        push    hl
+        pop     ix
+        ld      h,c
+        ld      l,0
+        push    hl
+        pop     iy
+        ld      a,2             ; TCPIP_GET_IPINFO
+        ld      b,1             ; 自分の IP アドレス
+        call    CALSLT
+        ei
+        jr      .got
+.p3:    ld      a,2
+        ld      b,1
+        call    .jp
+.got:   or      a
+        ret     nz              ; エラー
+        ld      (ipraw),hl      ; L.H.E.D の順
+        ld      (ipraw + 2),de
+        ld      a,h
+        or      l
+        or      d
+        or      e
+        ret     z               ; まだ決まっていない (0.0.0.0)
+        ld      hl,ipraw
+        ld      de,ipline + 10  ; "ESERAMAIR " のあと
+        ld      b,4
+.o:     ld      a,(hl)
+        push    hl
+        ld      c,0             ; 0 を書くのは、上の桁を書いたあとだけ
+        ld      h,100
+        call    .dig
+        ld      h,10
+        call    .dig
+        add     a,'0'
+        ld      (de),a
+        inc     de
+        ld      a,'.'
+        ld      (de),a
+        inc     de
+        pop     hl
+        inc     hl
+        djnz    .o
+        dec     de
+        xor     a
+        ld      (de),a          ; 最後の "." を消す
+        ret
+; A を H で割った商を 1 桁書く (上の桁がなく 0 なら書かない) -> A = 余り
+.dig:   ld      l,'0'
+.d:     cp      h
+        jr      c,.w
+        sub     h
+        inc     l
+        jr      .d
+.w:     push    af
+        ld      a,l
+        cp      '0'
+        jr      nz,.put
+        ld      a,c
+        or      a
+        jr      z,.skip
+        ld      a,l
+.put:   ld      (de),a
+        inc     de
+        ld      c,1
+.skip:  pop     af
+        ret
+.name:  ld      hl,str_tcpip
+        ld      de,ARG
+        ld      bc,7
+        ldir
+        ret
+.jp:    ld      hl,(ipent)
+        jp      (hl)
+
 copy_glyph:
         ld      l,a
         ld      h,0
@@ -1887,7 +2085,19 @@ draw_static:
         call    led_disk
         ; カートの情報
         ld      de,cartbuf
-        ld      a,(scc_ok)
+        ld      a,(ram_mode)    ; カートなし、メモリマッパーで FM・PSG だけ
+        or      a
+        jr      z,.cx
+        ld      hl,str_nocart
+        call    strcpy
+        ld      hl,str_rampsg
+        ld      a,(fm_ok)
+        or      a
+        jr      z,.cr
+        ld      hl,str_ramfm
+.cr:    call    strcpy
+        jr      .c2
+.cx:    ld      a,(scc_ok)
         or      a
         jr      nz,.c0
         ld      hl,str_nocart   ; "NO SCC CART" / "SCC CART  NO RAM"
@@ -2033,7 +2243,7 @@ clear_song_info:
         ld      de,(ROW_TITLE << 8) | 2
         ld      b,28
         call    print_vfd
-        ld      hl,str_empty
+        ld      hl,ipline       ; 曲がないときは ESERAMair の IP (PC のアプリが eseram.local でつながらないときに使う)
         ld      de,(ROW_GAME << 8) | 2
         ld      b,28
         call    print_vfd
@@ -2811,6 +3021,8 @@ str_esc:        db "ESC:OFF", 0
 str_cart:       db "CART ", 0
 str_nocart:     db "NO SCC CART", 0
 str_cartnoram:  db "SCC CART  NO RAM", 0
+str_ramfm:      db "  FM PSG ONLY", 0
+str_rampsg:     db "  PSG ONLY", 0
 str_snatcher:   db "SNATCHER", 0
 str_sdsnatcher: db "SD SNATCHER", 0
 str_slot:       db "  SLOT ", 0
@@ -2826,6 +3038,11 @@ str_nolen:      db "--:--", 0
 str_empty:      db 0
 
 st_wait:        db "WAITING FOR PC", 0
+str_ipname:     db "ESERAMAIR ESERAM.LOCAL", 0
+str_tcpip:      db "TCP/IP", 0
+ipent:          dw 0
+ipraw:          ds 4
+ipline:         ds 28           ; "ESERAMAIR 255.255.255.255" 0
 st_loading:     db "LOADING", 0
 st_playing:     db "PLAYING", 0
 st_streaming:   db "PLAYING (STREAM)", 0
@@ -2874,6 +3091,9 @@ irq_handler:
         push    bc
         push    de
         push    hl
+        ld      a,(ram_mode)
+        or      a
+        jr      nz,.ram
         in      a,(PPI_A)
         ld      (irq_a8),a
         and     0C3h            ; ページ0/3 はそのまま
@@ -2890,7 +3110,7 @@ irq_handler:
         call    play_frame
         ld      a,(irq_a8)
         out     (PPI_A),a
-        ld      a,(playing)
+.cnt:   ld      a,(playing)
         or      a
         jr      z,.np
         ld      hl,(play_count)
@@ -2901,6 +3121,46 @@ irq_handler:
         pop     bc
 .chain: pop     af
         jp      old_hook
+; メモリマッパー: ページ1 だけマッパーへ (拡張スロットなので ENASLT)。元のページ1 のスロットは
+;  PPI と SLTTBL から作って、あとで ENASLT で戻す (ディスク ROM などが出ていてもよいように)
+.ram:   ld      b,1
+        call    get_page_slot
+        ld      (irq_p1),a
+        ld      a,(map_slot)
+        ld      h,40h
+        call    ENASLT
+        ld      a,(cur_block)
+        call    sel_block
+        call    play_frame
+        ld      a,(map_p1)
+        out     (0FDh),a
+        ld      a,(irq_p1)
+        ld      h,40h
+        call    ENASLT
+        jr      .cnt
+
+; A = ブロックを 4000h-5FFFh に出す (カート: バンクレジスタ、メモリマッパー: セグメント)。A は変えない
+sel_block:
+        push    af
+        ld      a,(ram_mode)
+        or      a
+        jr      nz,.ram
+        pop     af
+        ld      (SCCI_BANK0),a
+        ret
+.ram:   pop     af
+        push    af
+        push    hl
+        ld      hl,map_segs
+        add     a,l
+        ld      l,a
+        jr      nc,.n
+        inc     h
+.n:     ld      a,(hl)
+        out     (0FDh),a
+        pop     hl
+        pop     af
+        ret
 
 ; ---------------------------------------------------------------------------
 ; 1 フレーム分の演奏 (ページ1/2 がカート、DI 状態)
@@ -2948,7 +3208,7 @@ play_frame:
         ld      a,(ram_base)
         add     a,b
         ld      (cur_block),a
-        ld      (SCCI_BANK0),a
+        call    sel_block
         ld      a,d
         and     1Fh
         or      40h
@@ -2964,6 +3224,11 @@ play_frame:
         ret
 .scc:   ld      e,a
         call    getb
+        ld      b,a
+        ld      a,(ram_mode)    ; カートが無いときは SCC を飛ばす (ページ2 は RAM のまま)
+        or      a
+        jp      nz,.next
+        ld      a,b
         ld      d,SCC_WAVE >> 8
         ld      (de),a
         ld      b,a
@@ -2977,7 +3242,7 @@ play_frame:
         jr      c,.svol
         ld      a,b             ; 8Fh: チャンネル ON/OFF
         ld      (sh_en),a
-        jr      .next
+        jp      .next
 .svol:  push    hl
         ld      hl,sh_vol
         add     a,l
@@ -3186,7 +3451,7 @@ getb:   ld      a,h
         ld      a,(ram_base)
 .nw:    pop     bc
         ld      (cur_block),a
-        ld      (SCCI_BANK0),a
+        call    sel_block
         ld      hl,4000h
 .ok:    ld      a,(hl)
         inc     hl
@@ -3194,7 +3459,9 @@ getb:   ld      a,h
 
 ; SCC と PSG を消音 (ページ2がカート、DI 状態で呼ぶ)
 stop_sound:
-        call    scc_mute
+        ld      a,(ram_mode)
+        or      a
+        call    z,scc_mute
         ld      a,7
         out     (0A0h),a
         ld      a,0BFh
@@ -3216,7 +3483,16 @@ stop_sound:
 ; ページ1/2 をカートへ (DI のまま返る)
 map_cart:
         di
-        ld      a,(scc_slot)
+        ld      a,(ram_mode)
+        or      a
+        jr      z,.cart
+        ld      a,(map_slot)    ; メモリマッパー: ページ1 だけ
+        ld      h,40h
+        call    ENASLT
+        di
+        ld      a,(cur_block)
+        jp      sel_block
+.cart:  ld      a,(scc_slot)
         ld      h,40h
         call    ENASLT
         ld      a,(scc_slot)
@@ -3234,7 +3510,17 @@ map_cart:
 ; ページ1/2 を元 (BASIC ROM / RAM) に戻す
 unmap_cart:
         di
+        ld      a,(ram_mode)
+        or      a
+        jr      z,.cart
+        ld      a,(map_p1)
+        out     (0FDh),a
         ld      a,(orig_p1)
+        ld      h,40h
+        call    ENASLT
+        ei
+        ret
+.cart:  ld      a,(orig_p1)
         ld      h,40h
         call    ENASLT
         ld      a,(orig_p2)
@@ -3258,19 +3544,27 @@ silence_cart:
 ; iobuf の ld_n バイトをカート RAM の (ld_block, ld_dst) へ
 copy_chunk:
         call    map_cart
-        xor     a
+        ld      a,(ram_mode)
+        or      a
+        ld      a,(ld_block)
+        jr      z,.cart
+        call    sel_block       ; メモリマッパー: そのまま書ける
+        jr      .copy
+.cart:  xor     a
         ld      (SCCI_MODE),a
         ld      a,(ld_block)
         ld      (SCCI_BANK0),a
         ld      a,01h           ; バンク0 (4000h-5FFFh) を RAM 書き込み可に
         ld      (SCCI_MODE),a
-        ld      hl,iobuf
+.copy:  ld      hl,iobuf
         ld      de,(ld_dst)
         ld      bc,(ld_n)
         ldir
-        xor     a
-        ld      (SCCI_MODE),a
-        ld      (ld_dst),de
+        ld      a,(ram_mode)
+        or      a
+        jr      nz,.nm
+        ld      (SCCI_MODE),a   ; A = 0
+.nm:    ld      (ld_dst),de
         call    unmap_cart
         ld      hl,(ld_dst)
         ld      a,h
@@ -3307,7 +3601,13 @@ hook_on:        ds 1
 old_hook:       ds 5
 gfx_on:         ds 1
 ram_base:       ds 1
-scc_ok:         ds 1            ; 1 = 曲を読み込める SCC カートがある
+scc_ok:         ds 1            ; 1 = 曲を読み込める (SCC カートの RAM か、メモリマッパー)
+ram_mode:       ds 1            ; 1 = カートが無く、メモリマッパーに読み込む (FM・PSG だけ)
+map_tbl:        ds 2            ; マッパー支援ルーチンの表
+map_slot:       ds 1            ; 借りたセグメントのスロット
+map_segs:       ds 8            ; ブロック 0-7 のセグメント
+map_p1:         ds 1            ; 普段のページ1 のセグメント
+irq_p1:         ds 1            ; 割り込みのときの元のページ1 のスロット
 scc_err:        ds 1            ; SCCE_NONE / SCCE_NORAM
 cur_block:      ds 1
 wait_cnt:       ds 1
