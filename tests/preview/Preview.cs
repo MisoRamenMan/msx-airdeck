@@ -272,6 +272,27 @@ public static class Preview
             Console.WriteLine(string.Format("RamTest: {0} ({1}) {2} frames, FM/PSG mismatches={3}, SCC/バンクへの書き込み={4} {5}",
                 song.Name, song.Stream == 1 ? "読み足し" : "一括", sim.Count, mism, illegal, mism == 0 && illegal == 0 && sccUntouched ? "ok" : "FAIL"));
             if (mism != 0 || illegal != 0 || !sccUntouched) bad++;
+            // ループした回数: 曲の終わりを越えた分だけ数える (読み足しは 7600 フレームで 1 回、一括は計算どおり)
+            int loopLen = frames - loopFrame;
+            int wantLoops = sim.Count <= frames ? 0 : (sim.Count - frames - 1) / loopLen + 1;
+            int gotLoops = cpu.Mem[S("loop_cnt")];
+            bool okl = Math.Abs(gotLoops - wantLoops) <= (song.Stream == 1 ? 0 : 1) && gotLoops > 0;
+            Console.WriteLine(string.Format("RamTest: {0} ループした回数 {1} (計算 {2}) {3}", song.Name, gotLoops, wantLoops, okl ? "ok" : "FAIL"));
+            if (!okl) bad++;
+            if (song.Stream == 1)
+            {
+                Call("time_update");
+                Call("time_update");
+                string row = VfdRow(5, 9, 8);
+                bool okd = row == "1 LOOP  ";
+                Set("loop_cnt", 12); Call("time_update");
+                string row2 = VfdRow(5, 9, 8);
+                okd &= row2 == "12 LOOPS";
+                Console.WriteLine(string.Format("RamTest: 経過時間の横 \"{0}\" \"{1}\" {2}", row, row2, okd ? "ok" : "FAIL"));
+                if (!okd) bad++;
+                Render(Path.Combine(outDir, "preview-loops.png"));
+                Set("loop_cnt", gotLoops);
+            }
         }
         Set("fm_ok", 1);
         Call("draw_static");
@@ -283,6 +304,14 @@ public static class Preview
         if (!okr) bad++;
         mapperOn = false;
         return bad;
+    }
+
+    // 表示管の文字 (タイル番号 = ASCII) を名前テーブルから読む
+    static string VfdRow(int row, int col, int n)
+    {
+        var sb = new StringBuilder();
+        for (int i = 0; i < n; i++) { int t = vram[0x1800 + row * 32 + col + i]; sb.Append(t >= 32 && t < 128 ? (char)t : '?'); }
+        return sb.ToString();
     }
 
     // ランチャー (AirDesk) の AIRDESK.REQ: QUIT で終わる、HOLD の間は読まない、ほかは BUSY、起動時に残っていた依頼は無視

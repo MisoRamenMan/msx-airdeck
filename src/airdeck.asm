@@ -683,6 +683,7 @@ handle_req:
         ld      (wait_cnt),a
         ld      (retry),a
         ld      (song_ended),a
+        ld      (loop_cnt),a
         call    silence_cart    ; 前の曲の音を消してから
         ld      a,1
         ld      (playing),a     ; ここから割り込みで演奏
@@ -2233,6 +2234,8 @@ set_status:
 clear_song_info:
         ld      hl,0
         call    draw_big_secs
+        xor     a
+        call    draw_loops
         ld      de,((ROW_BIG + 1) << 8) | 9
         ld      hl,str_empty
         ld      b,8
@@ -2264,6 +2267,8 @@ clear_song_info:
 show_song_info:
         ld      hl,0
         call    draw_big_secs
+        ld      a,(loop_cnt)
+        call    draw_loops
         ; 全体の長さ "/ m:ss"
         ld      a,'/'
         ld      (sbuf),a
@@ -2423,11 +2428,45 @@ src_add:
         inc     de
 .first: jp      strcpy
 
+; A = ループした回数 -> 経過時間の横 (ROW_BIG, 9) に "1 LOOP" / "2 LOOPS"。0 なら消す
+draw_loops:
+        ld      (loop_last),a
+        ld      de,sbuf
+        or      a
+        jr      z,.e
+        push    af
+        ld      c,0
+        ld      h,100
+        call    ip_get.dig
+        ld      h,10
+        call    ip_get.dig
+        add     a,'0'
+        ld      (de),a
+        inc     de
+        ld      hl,str_loopn
+        call    strcpy
+        pop     af
+        cp      2
+        jr      c,.p
+        ld      a,'S'
+        ld      (de),a
+        inc     de
+        xor     a
+.e:     ld      (de),a
+.p:     ld      hl,sbuf
+        ld      de,(ROW_BIG << 8) | 9
+        ld      b,8
+        jp      print_vfd
+
 ; 経過時間の更新 (秒が変わったときだけ描く)
 time_update:
         ld      a,(playing)
         or      a
         ret     z
+        ld      a,(loop_cnt)    ; ループした回数が変わったら描く
+        ld      hl,loop_last
+        cp      (hl)
+        call    nz,draw_loops
         di
         ld      hl,(play_count)
         ei
@@ -3034,6 +3073,7 @@ str_src_scc:    db "SCC", 0
 str_src_psg:    db "PSG", 0
 str_src_fm:     db "FM", 0
 str_loop:       db "LOOP", 0
+str_loopn:      db " LOOP", 0
 str_nolen:      db "--:--", 0
 str_empty:      db 0
 
@@ -3193,12 +3233,14 @@ play_frame:
         ld      a,(st_hasloop)
         or      a
         jr      z,.stop
+        call    loop_inc
         jp      .next
 .ffjump:        ld      de,(loop_off)
         ld      a,d
         and     e
         inc     a
         jr      z,.stop
+        call    loop_inc
         ld      a,d             ; ブロック = 基準 + (位置 >> 13)
         rlca
         rlca
@@ -3300,6 +3342,14 @@ play_frame:
         dec     a
 .setw:  ld      (wait_cnt),a
         ld      (sptr),hl
+        ret
+
+; ループした回数を数える (255 で止める)。A を壊す
+loop_inc:
+        ld      a,(loop_cnt)
+        inc     a
+        ret     z
+        ld      (loop_cnt),a
         ret
 
 ; A=チャンネル (0-7) の発音フラグを立てる
@@ -3595,6 +3645,8 @@ prog_end:
 ; ---- ここから下はファイルに含まれない作業領域 (ページ3) ----
 playing:        ds 1
 song_ended:     ds 1
+loop_cnt:       ds 1            ; 曲の終わりからループの位置へ戻った回数
+loop_last:      ds 1            ; 画面に出している回数
 irq_pp:         ds 1
 irq_a8:         ds 1
 hook_on:        ds 1
